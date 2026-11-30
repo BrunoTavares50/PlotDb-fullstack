@@ -19,8 +19,8 @@ public class UsuarioDTO : IValidatableObject
 
     public IFormFile? ArquivoImagem { get; set; }
 
-    public bool Ativo { get; set; } = true; // acrescentei aqui
-    public string TipoUsuario { get; set; } // acrescentei aqui
+    public bool Ativo { get; set; } = true;
+    public string TipoUsuario { get; set; } = "Usuario";
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {

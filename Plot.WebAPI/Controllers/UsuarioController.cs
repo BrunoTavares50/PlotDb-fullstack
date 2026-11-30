@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Plot.WebAPI.DTO;
 using Plot.WebAPI.Interfaces;
 using Plot.WebAPI.Models;
@@ -28,7 +30,7 @@ public class UsuarioController : ControllerBase
         return Ok(usuarios.Select(UsuarioRespostaDTO.Converter));
     }
 
-    [HttpGet("{id:int}")]
+    [HttpGet("{id:guid}")]
     [Authorize]
     public async Task<IActionResult> BuscarPorId(Guid id)
     {
@@ -43,6 +45,10 @@ public class UsuarioController : ControllerBase
     [RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<IActionResult> Cadastrar([FromForm] UsuarioDTO dto)
     {
+        var tipoUsuario = NormalizarTipoUsuario(dto.TipoUsuario);
+        if (tipoUsuario is null)
+            return BadRequest("TipoUsuario deve ser 'Admin' ou 'Usuario'.");
+
         if (dto.ArquivoImagem is not null && !_imageService.IsConfigured)
             return Problem("Configure as credenciais do Cloudinary para enviar imagens.", statusCode: 503);
 
@@ -60,14 +66,20 @@ public class UsuarioController : ControllerBase
             Nome = dto.Nome,
             Email = dto.Email,
             Senha = dto.Senha,
-            TipoUsuario = dto.TipoUsuario,
-            Ativo = dto.Ativo, // modificar aq
+            TipoUsuario = tipoUsuario,
+            Ativo = dto.Ativo,
             FotoPerfil = novaUrl ?? (string.IsNullOrWhiteSpace(dto.FotoPerfil) ? null : dto.FotoPerfil)
         };
 
         try
         {
             await _usuarioRepository.Cadastrar(usuario);
+        }
+        catch (DbUpdateException erro)
+        when (erro.GetBaseException() is SqlException { Number: 2601 or 2627 })
+        {
+            if (novaUrl is not null) await _imageService.DeleteImageAsync(novaUrl);
+            return Conflict("Já existe um usuário cadastrado com esse e-mail.");
         }
         catch
         {
@@ -78,7 +90,7 @@ public class UsuarioController : ControllerBase
         return CreatedAtAction(nameof(BuscarPorId), new { id = usuario.IdUsuario }, UsuarioRespostaDTO.Converter(usuario));
     }
 
-    [HttpPut("{id:int}")]
+    [HttpPut("{id:guid}")]
     [Authorize]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(11 * 1024 * 1024)]
@@ -87,6 +99,15 @@ public class UsuarioController : ControllerBase
         if (!PodeAcessar(id)) return Forbid();
         var atual = await _usuarioRepository.BuscarPorId(id);
         if (atual is null) return NotFound();
+
+        string tipoUsuario = atual.TipoUsuario;
+        if (User.IsInRole("Admin") && !string.IsNullOrWhiteSpace(dto.TipoUsuario))
+        {
+            var normalizado = NormalizarTipoUsuario(dto.TipoUsuario);
+            if (normalizado is null)
+                return BadRequest("TipoUsuario deve ser 'Admin' ou 'Usuario'.");
+            tipoUsuario = normalizado;
+        }
 
         if (dto.ArquivoImagem is not null && !_imageService.IsConfigured)
             return Problem("Configure as credenciais do Cloudinary para enviar imagens.", statusCode: 503);
@@ -109,15 +130,18 @@ public class UsuarioController : ControllerBase
                 Nome = dto.Nome,
                 Email = dto.Email,
                 Senha = dto.Senha ?? string.Empty,
-                TipoUsuario = User.IsInRole("Admin")
-                ? dto.TipoUsuario ?? atual.TipoUsuario
-                : atual.TipoUsuario,
+                TipoUsuario = tipoUsuario,
                 Ativo = User.IsInRole("Admin")
                 ? dto.Ativo ?? atual.Ativo
                 : atual.Ativo,
-                // Ativo = dto.Ativo,
                 FotoPerfil = foto
             });
+        }
+        catch (DbUpdateException erro)
+        when (erro.GetBaseException() is SqlException { Number: 2601 or 2627 })
+        {
+            if (novaUrl is not null) await _imageService.DeleteImageAsync(novaUrl);
+            return Conflict("Já existe um usuário cadastrado com esse e-mail.");
         }
         catch
         {
@@ -131,7 +155,7 @@ public class UsuarioController : ControllerBase
         return NoContent();
     }
 
-    [HttpDelete("{id:int}")]
+    [HttpDelete("{id:guid}")]
     [Authorize]
     public async Task<IActionResult> Excluir(Guid id)
     {
@@ -143,4 +167,12 @@ public class UsuarioController : ControllerBase
 
     private bool PodeAcessar(Guid id) => User.IsInRole("Admin")
         || (Guid.TryParse(User.FindFirstValue(JwtRegisteredClaimNames.Sub), out var usuarioId) && usuarioId == id);
+
+    private static string? NormalizarTipoUsuario(string? tipoUsuario)
+    {
+        if (string.IsNullOrWhiteSpace(tipoUsuario)) return "Usuario";
+        if (string.Equals(tipoUsuario.Trim(), "Admin", StringComparison.OrdinalIgnoreCase)) return "Admin";
+        if (string.Equals(tipoUsuario.Trim(), "Usuario", StringComparison.OrdinalIgnoreCase)) return "Usuario";
+        return null;
+    }
 }

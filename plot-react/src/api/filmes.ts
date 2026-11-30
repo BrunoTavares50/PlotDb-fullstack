@@ -42,6 +42,8 @@ export async function editarFilme(id: string, dados: FormData) {
 }
 
 //Excluir um filme
-export async function ecluir(id: string) {
+export async function excluirFilme(id: string) {
     await api.delete(`Filme/${id}`)
 }
+
+export const ecluir = excluirFilme;

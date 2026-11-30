@@ -105,9 +105,9 @@ if(app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseCors("FrontEnd");
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseCors("FrontEnd");
 app.MapControllers();
 
 app.Run();

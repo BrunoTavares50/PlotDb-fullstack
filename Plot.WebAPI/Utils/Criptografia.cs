@@ -1,4 +1,7 @@
-﻿namespace Plot.WebAPI.Utils
+﻿using System.Security.Cryptography;
+using System.Text;
+
+namespace Plot.WebAPI.Utils
 {
     public class Criptografia
     {
@@ -13,7 +16,10 @@
                 return false;
 
             if (!senhaBanco.StartsWith("$2", StringComparison.Ordinal))
-                return false;
+            {
+                var hashSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(senhaInformada)));
+                return string.Equals(hashSha256, senhaBanco, StringComparison.OrdinalIgnoreCase);
+            }
 
             try
             {

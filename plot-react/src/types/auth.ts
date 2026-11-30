@@ -7,6 +7,6 @@ import type { usuario } from "./usuario";
 
 export interface RespostaLogin {
     token: string;
-    nome: string;
+    expiracaoUtc: string;
     usuario: usuario;
 }
